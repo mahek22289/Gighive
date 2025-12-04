@@ -203,6 +203,7 @@ import {
   Star,
   Bookmark,
   Zap,
+  IndianRupee,
 } from "lucide-react";
 
 export function FindGigs({ user }) {
@@ -467,7 +468,7 @@ const handleApply = async (gigId) => {
                       <span className="text-sm">{gig.duration}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <DollarSign size={16} className="text-muted-foreground" />
+                      <IndianRupee size={16} className="text-muted-foreground" />
                       <span className="text-sm">{gig.pay}</span>
                     </div>
                     <div className="flex items-center gap-2">
