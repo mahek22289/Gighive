@@ -4,6 +4,7 @@ const cors = require('cors');
 const http = require('http');
 const { Server } = require('socket.io');
 const connectDB = require('./config/db.js');
+const Message = require('./models/message.js');
 
 // Cloud-agnostic media uploader setup
 const { setUploader } = require('./services/mediaUploader');
@@ -16,6 +17,7 @@ dotenv.config();
 // Create Express app and HTTP server
 const app = express();
 const server = http.createServer(app);
+const connectedUsers = new Map();
 
 // Parse JSON and urlencoded bodies
 app.use(express.json());
@@ -63,12 +65,42 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   console.log(`✅ User connected: ${socket.id} (userId: ${socket.userId})`);
 
-  socket.on('send_message', (data) => {
+  socket.on('register_user', (userId) => {
+    if (!userId) return;
+
+    socket.userId = userId;
+    connectedUsers.set(String(userId), socket.id);
+    socket.join(String(userId));
+  });
+
+  socket.on('send_message', async (data) => {
     console.log('📩 Message received:', data);
-    io.emit('receive_message', data);
+
+    const { senderId, receiverId, content } = data || {};
+    if (!senderId || !receiverId || !content?.trim()) {
+      return;
+    }
+
+    try {
+      const savedMessage = await Message.create({
+        senderId,
+        receiverId,
+        content,
+      });
+
+      const receiverSocketId = connectedUsers.get(String(receiverId));
+      if (receiverSocketId) {
+        io.to(receiverSocketId).emit('receive_message', savedMessage);
+      }
+    } catch (err) {
+      console.error('❌ Error saving socket message:', err);
+    }
   });
 
   socket.on('disconnect', () => {
+    if (socket.userId && connectedUsers.get(String(socket.userId)) === socket.id) {
+      connectedUsers.delete(String(socket.userId));
+    }
     console.log('❌ User disconnected:', socket.id);
   });
 });

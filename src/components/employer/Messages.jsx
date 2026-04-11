@@ -14,141 +14,228 @@ import {
   Video
 } from 'lucide-react';
 
-export function Messages({ user }) {
+export function Messages() {
   const { userId } = useParams();
   const [selectedChat, setSelectedChat] = useState(null);
+  const [conversations, setConversations] = useState([]);
   const [message, setMessage] = useState('');
   const [messages, setMessages] = useState([]);
   const chatEndRef = useRef(null);
   const socketRef = useRef(null);
+  const selectedChatRef = useRef(null);
+  const currentUserId = localStorage.getItem('userId');
+  const token = localStorage.getItem('token');
 
   const generateId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 
+  const mapMessage = (msg, index = 0) => ({
+    id:
+      msg._id ||
+      msg.id ||
+      `${msg.senderId}-${msg.receiverId}-${msg.timestamp || Date.now()}-${index}` ||
+      generateId(),
+    ...msg,
+    isOwn: String(msg.senderId) === String(currentUserId),
+    timestamp: msg.timestamp
+      ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  });
+
+  const authHeaders = token
+    ? {
+        Authorization: `Bearer ${token}`,
+      }
+    : {};
+
   useEffect(() => {
+    selectedChatRef.current = selectedChat;
+  }, [selectedChat]);
+
+  const loadMessageHistory = async (otherUserId, conversation = null) => {
+    if (!otherUserId) return;
+
     try {
-      const socketUrl =
-        (typeof process !== 'undefined' && process.env?.REACT_APP_SOCKET_URL) ||
-        (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SOCKET_URL) ||
-        null;
-
-      socketRef.current = socketUrl ? io(socketUrl) : io();
-
-      socketRef.current.on('connect_error', (err) => {
-        console.error('Socket connection error:', err?.message || err);
+      const res = await axios.get(`/api/messages/${otherUserId}`, {
+        headers: authHeaders,
       });
-    } catch (err) {
-      console.warn('Socket initialization failed:', err);
-      socketRef.current = null;
-    }
 
-    return () => {
-      socketRef.current?.disconnect();
-    };
-  }, []);
+      if (conversation) {
+        setSelectedChat(conversation);
+      } else if (res.data?.participant) {
+        setSelectedChat({
+          id: otherUserId,
+          participant: res.data.participant,
+          lastMessage: '',
+          lastMessageTime: '',
+          unread: 0,
+          gigTitle: '',
+        });
+      }
+
+      setMessages((res.data?.messages || []).map((msg, index) => mapMessage(msg, index)));
+    } catch (err) {
+      console.error('Failed to fetch message history:', err);
+    }
+  };
 
   useEffect(() => {
-    let canceled = false;
-
-    async function fetchConversation() {
+    const fetchConversations = async () => {
       try {
-        const res = await axios.get(`/api/conversations/${userId}`);
-        if (canceled) return;
+        const res = await axios.get('/api/conversations', {
+          headers: authHeaders,
+        });
 
-        if (res.data?.participant) {
-          setSelectedChat({ participant: res.data.participant });
-          setMessages(
-            (res.data.messages || []).map((m, index) => ({
-              id:
-                m._id ||
-                m.id ||
-                `${m.senderId}-${m.receiverId}-${m.timestamp || Date.now()}-${index}` ||
-                generateId(),
-              ...m,
-              isOwn: m.senderId === user?._id,
-              timestamp: m.timestamp
-                ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            }))
+        const loadedConversations = Array.isArray(res.data) ? res.data : [];
+        setConversations(loadedConversations);
+
+        const pendingConversationId = localStorage.getItem('openConversationWith');
+        if (pendingConversationId) {
+          localStorage.removeItem('openConversationWith');
+          const matchingConversation =
+            loadedConversations.find((conversation) => String(conversation.id) === String(pendingConversationId)) ||
+            loadedConversations.find(
+              (conversation) => String(conversation.participant?._id) === String(pendingConversationId)
+            );
+
+          await loadMessageHistory(
+            pendingConversationId,
+            matchingConversation || {
+              id: pendingConversationId,
+              participant: {
+                _id: pendingConversationId,
+                name: 'Unknown',
+                avatar: '?',
+                online: false,
+              },
+              lastMessage: '',
+              lastMessageTime: '',
+              unread: 0,
+              gigTitle: '',
+            }
           );
-        } else {
-          setSelectedChat(null);
-          setMessages([]);
+          return;
+        }
+
+        if (userId) {
+          const matchingConversation =
+            loadedConversations.find((conversation) => String(conversation.id) === String(userId)) ||
+            loadedConversations.find(
+              (conversation) => String(conversation.participant?._id) === String(userId)
+            );
+
+          await loadMessageHistory(
+            userId,
+            matchingConversation || {
+              id: userId,
+              participant: {
+                _id: userId,
+                name: 'Unknown',
+                avatar: '?',
+                online: false,
+              },
+              lastMessage: '',
+              lastMessageTime: '',
+              unread: 0,
+              gigTitle: '',
+            }
+          );
         }
       } catch (err) {
-        console.error('Failed to fetch conversation:', err);
+        console.error('Failed to fetch conversations:', err);
       }
-    }
-
-    if (userId) {
-      fetchConversation();
-    } else {
-      setSelectedChat(null);
-      setMessages([]);
-    }
-
-    return () => {
-      canceled = true;
     };
-  }, [userId, user?._id]);
+
+    fetchConversations();
+  }, [userId]);
 
   useEffect(() => {
-    if (!socketRef.current) return;
+    const socket = io('http://localhost:5001', {
+      auth: { token: localStorage.getItem('token') }
+    });
 
-    const handleReceive = (msg) => {
-      if (msg.senderId === userId || msg.receiverId === userId) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: msg._id || msg.id || generateId() + '-' + prev.length,
-            ...msg,
-            isOwn: msg.senderId === user?._id,
-            timestamp: msg.timestamp
-              ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-              : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          }
-        ]);
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      socket.emit('register_user', localStorage.getItem('userId'));
+    });
+
+    socket.on('receive_message', (msg) => {
+      const otherParticipantId =
+        String(msg.senderId) === String(currentUserId) ? String(msg.receiverId) : String(msg.senderId);
+
+      setConversations((prev) => {
+        const existing = prev.find(
+          (conversation) => String(conversation.participant?._id || conversation.id) === otherParticipantId
+        );
+
+        if (existing) {
+          return prev.map((conversation) =>
+            String(conversation.participant?._id || conversation.id) === otherParticipantId
+              ? {
+                  ...conversation,
+                  lastMessage: msg.content,
+                  lastMessageTime: msg.timestamp,
+                }
+              : conversation
+          );
+        }
+
+        return prev;
+      });
+
+      const activeChat = selectedChatRef.current;
+
+      if (
+        activeChat &&
+        String(activeChat.participant?._id || activeChat.id) === otherParticipantId
+      ) {
+        setMessages((prev) => [...prev, mapMessage(msg, prev.length)]);
       }
-    };
+    });
 
-    socketRef.current.on('receive_message', handleReceive);
-
-    return () => {
-      socketRef.current.off('receive_message', handleReceive);
-    };
-  }, [userId, user?._id]);
+    return () => socket.disconnect();
+  }, [currentUserId]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  const handleConversationSelect = async (conversation) => {
+    const otherUserId = conversation?.participant?._id || conversation?.id;
+    await loadMessageHistory(otherUserId, conversation);
+  };
+
   const handleSendMessage = async () => {
-    if (!user?._id || !message.trim()) return;
+    const receiverId = selectedChat?.participant?._id || selectedChat?.id;
+    if (!currentUserId || !receiverId || !message.trim()) return;
 
     const newMessage = {
-      senderId: user._id,
-      receiverId: userId,
+      senderId: currentUserId,
+      receiverId,
       content: message.trim(),
       timestamp: new Date().toISOString()
     };
 
     try {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: generateId() + '-' + prev.length,
-          ...newMessage,
-          isOwn: true,
-          timestamp: new Date(newMessage.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
+      setMessages((prev) => [...prev, mapMessage(newMessage, prev.length)]);
 
       socketRef.current?.emit('send_message', newMessage);
 
-      try {
-        await axios.post('/api/messages', newMessage);
-      } catch (err) {
-        console.error('Failed to persist message:', err);
-      }
+      await axios.post('/api/messages/send', newMessage, {
+        headers: authHeaders,
+      });
+
+      setConversations((prev) =>
+        prev.map((conversation) =>
+          String(conversation.participant?._id || conversation.id) === String(receiverId)
+            ? {
+                ...conversation,
+                lastMessage: newMessage.content,
+                lastMessageTime: newMessage.timestamp,
+              }
+            : conversation
+        )
+      );
 
       setMessage('');
     } catch (err) {
@@ -164,7 +251,7 @@ export function Messages({ user }) {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
-        <Card className="lg:col-span-1 h-fit max-h-full overflow-hidden">
+        <Card className="lg:col-span-1 h-full overflow-hidden">
           <CardContent className="p-0">
             <div className="p-4 border-b">
               <div className="relative">
@@ -172,26 +259,72 @@ export function Messages({ user }) {
                 <Input placeholder="Search conversations..." className="pl-10" />
               </div>
             </div>
-            <div className="overflow-y-auto max-h-96">
-              <p className="p-4 text-sm text-muted-foreground">Select a conversation from Applications</p>
+            <div className="overflow-y-auto h-[calc(100vh-16rem)]">
+              {conversations.length === 0 ? (
+                <p className="p-4 text-sm text-muted-foreground">No conversations yet</p>
+              ) : (
+                conversations.map((conversation) => (
+                  <div
+                    key={conversation.id}
+                    onClick={() => handleConversationSelect(conversation)}
+                    className={`p-4 border-b cursor-pointer hover:bg-muted/50 transition-colors ${
+                      String(selectedChat?.participant?._id || selectedChat?.id) ===
+                      String(conversation.participant?._id || conversation.id)
+                        ? 'bg-muted'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center">
+                        <span className="font-semibold text-sm">
+                          {conversation.participant?.avatar || conversation.participant?.name?.[0] || '?'}
+                        </span>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between mb-1">
+                          <h4 className="font-medium text-sm truncate">
+                            {conversation.participant?.name || 'Unknown'}
+                          </h4>
+                          <span className="text-xs text-muted-foreground">
+                            {conversation.lastMessageTime
+                              ? new Date(conversation.lastMessageTime).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })
+                              : ''}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate mb-1">
+                          {conversation.participant?.role || ''}
+                        </p>
+                        <p className="text-sm text-muted-foreground truncate flex-1">
+                          {conversation.lastMessage || 'No messages yet'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-2 flex flex-col h-full">
+        <Card className="lg:col-span-2 flex flex-col h-full overflow-hidden">
           {selectedChat ? (
             <>
               <div className="p-4 border-b flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center">
-                    <span className="font-semibold">{selectedChat.participant.avatar || selectedChat.participant.name?.[0] || '?'}</span>
+                    <span className="font-semibold">
+                      {selectedChat.participant?.avatar || selectedChat.participant?.name?.[0] || '?'}
+                    </span>
                   </div>
                   <div>
-                    <h4 className="font-medium">{selectedChat.participant.name}</h4>
+                    <h4 className="font-medium">{selectedChat.participant?.name}</h4>
                     <p className="text-sm text-muted-foreground">
-                      {selectedChat.participant.university} •
-                      <span className={selectedChat.participant.online ? 'text-green-600' : 'text-muted-foreground'}>
-                        {selectedChat.participant.online ? ' Online' : ' Offline'}
+                      {selectedChat.participant?.role || ''} •
+                      <span className={selectedChat.participant?.online ? 'text-green-600' : 'text-muted-foreground'}>
+                        {selectedChat.participant?.online ? ' Online' : ' Offline'}
                       </span>
                     </p>
                   </div>
@@ -203,7 +336,7 @@ export function Messages({ user }) {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
                 {messages.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No messages yet — start the conversation!</p>
                 ) : (
@@ -238,7 +371,7 @@ export function Messages({ user }) {
               <div className="text-center">
                 <h3 className="font-medium text-muted-foreground mb-2">Select a conversation</h3>
                 <p className="text-sm text-muted-foreground">
-                  Choose a conversation from the Applications page to start messaging
+                  Choose a conversation to start messaging
                 </p>
               </div>
             </div>

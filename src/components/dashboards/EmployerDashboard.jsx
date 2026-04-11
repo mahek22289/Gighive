@@ -24,6 +24,7 @@ function EmployerDashboard({ user, onLogout }) {
           <Route path="/dashboard" element={<Dashboard user={user} socket={socket} />} />
           <Route path="/post-gig" element={<PostGig user={user} socket={socket} />} />
           <Route path="/applications" element={<Applications user={user} socket={socket} />} />
+          <Route path="/messages" element={<Messages user={user} socket={socket} />} />
           <Route path="/messages/:userId" element={<Messages user={user} socket={socket} />} />
           <Route path="/plans" element={<Plans user={user} socket={socket} />} />
         </Routes>

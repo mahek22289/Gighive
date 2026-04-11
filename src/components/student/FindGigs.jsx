@@ -189,6 +189,7 @@
 // }
 
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Badge } from "../ui/badge";
 import axios from "axios";
@@ -207,6 +208,7 @@ import {
 } from "lucide-react";
 
 export function FindGigs({ user }) {
+  const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
   const [gigs, setGigs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -262,8 +264,28 @@ const handleApply = async (gigId) => {
   );
 
   const [expanded, setExpanded] = useState({});
+  const currentUserId = localStorage.getItem("userId");
   const toggleExpand = (id) => {
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const hasAppliedToGig = (gig) =>
+    Array.isArray(gig?.applications) &&
+    gig.applications.some(
+      (application) => String(application?.student) === String(currentUserId)
+    );
+
+  const handleMessageEmployer = (gig) => {
+    const employerId =
+      gig?.employer?._id ||
+      gig?.employer ||
+      gig?.postedBy?._id ||
+      gig?.postedBy;
+
+    if (!employerId) return;
+
+    localStorage.setItem("openConversationWith", employerId);
+    navigate("/student-dashboard/messages");
   };
 
   return (
@@ -350,6 +372,7 @@ const handleApply = async (gigId) => {
             const desc = gig.description || "";
             const shortDesc =
               desc.length > 250 ? desc.slice(0, 250) + "..." : desc;
+            const hasApplied = hasAppliedToGig(gig);
 
             return (
               <Card key={id} className="hover:shadow-lg transition-shadow">
@@ -469,7 +492,11 @@ const handleApply = async (gigId) => {
                     </div>
                     <div className="flex items-center gap-2">
                       <IndianRupee size={16} className="text-muted-foreground" />
-                      <span className="text-sm">{gig.pay}</span>
+                      <span className="text-sm">
+                        {gig.pay
+                          ? `₹${gig.pay.amount}${gig.pay.type === 'hourly' ? '/hr' : ' fixed'}`
+                          : 'Not specified'}
+                      </span>
                     </div>
                     <div className="flex items-center gap-2">
                       <Star size={16} className="text-yellow-500" />
@@ -490,7 +517,16 @@ const handleApply = async (gigId) => {
                       >
                         View Details
                       </Button>
-                      <Button onClick={() => handleApply(id)}>Apply Now</Button>
+                      {hasApplied ? (
+                        <Button
+                          variant="outline"
+                          onClick={() => handleMessageEmployer(gig)}
+                        >
+                          Message Employer
+                        </Button>
+                      ) : (
+                        <Button onClick={() => handleApply(id)}>Apply Now</Button>
+                      )}
                     </div>
                   </div>
                 </CardContent>
@@ -534,7 +570,10 @@ const handleApply = async (gigId) => {
                 <strong>Duration:</strong> {selectedGig.duration}
               </div>
               <div>
-                <strong>Pay:</strong> {selectedGig.pay}
+                <strong>Pay:</strong>{" "}
+                {selectedGig.pay
+                  ? `₹${selectedGig.pay.amount}${selectedGig.pay.type === 'hourly' ? '/hr' : ' fixed'}`
+                  : 'Not specified'}
               </div>
             </div>
 

@@ -112,7 +112,8 @@ export function Applications({ user }) {
 
   const handleMessageClick = (applicant) => {
     if (applicant?._id) {
-      navigate(`/employer-dashboard/messages/${applicant._id}`);
+      localStorage.setItem("openConversationWith", applicant._id);
+      navigate("/employer-dashboard/messages");
     }
   };
 
