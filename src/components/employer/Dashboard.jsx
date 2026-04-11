@@ -634,7 +634,7 @@ const Dashboard = ({ user }) => {
                     <div className="flex items-center gap-2 mt-2">
                       <Badge
                         variant={
-                          gig.status === "active" ? "default" : "secondary"
+                          gig.status === "open" ? "default" : "secondary"
                         }
                       >
                         {gig.status || "unknown"}

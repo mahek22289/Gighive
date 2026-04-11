@@ -51,12 +51,12 @@ export default function StudentMessages() {
   const chatEndRef = useRef(null);
 
   useEffect(() => {
-    socket.on('receiveMessage', (msg) => {
+    socket.on('receive_message', (msg) => {
       if (selectedChat && msg.chatId === selectedChat.id) {
         setMessages((prev) => [...prev, msg]);
       }
     });
-    return () => socket.off('receiveMessage');
+    return () => socket.off('receive_message');
   }, [selectedChat]);
 
   useEffect(() => {
@@ -74,7 +74,7 @@ export default function StudentMessages() {
       isOwn: true
     };
 
-    socket.emit('sendMessage', newMessage);
+    socket.emit('send_message', newMessage);
     setMessages((prev) => [...prev, newMessage]);
     setMessage('');
   };

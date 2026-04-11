@@ -78,6 +78,9 @@ app.use('/api/gigs', require('./routes/gig.js'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/profile', require('./routes/profile.js'));
 app.use('/api/user', require('./routes/user.js'));
+app.use('/api/messages', require('./routes/message.js'));
+app.use('/api/conversations', require('./routes/conversation.js'));
+app.use('/api/reels', require('./routes/reel.js'));
 
 // Start server
 const PORT = process.env.PORT || 5001;

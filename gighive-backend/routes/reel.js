@@ -70,7 +70,7 @@ const router = express.Router();
 const multer = require('multer');
 const { auth, verifyEmployer } = require('../middleware/user'); // ✅ destructured middleware
 const { uploadMedia } = require('../services/mediaUploader');
-const Reel = require('../models/Reel');
+const Reel = require('../models/reel');
 
 // Use a temp folder for local file buffering before cloud upload
 const upload = multer({ dest: 'temp/', limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB max

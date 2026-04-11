@@ -256,7 +256,7 @@ const handleApply = async (gigId) => {
     (gig) =>
       gig.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       gig.company?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      gig.skills?.some((skill) =>
+      gig.skillsRequired?.some((skill) =>
         skill.toLowerCase().includes(searchTerm.toLowerCase())
       )
   );
@@ -451,7 +451,7 @@ const handleApply = async (gigId) => {
                   )}
 
                   <div className="flex flex-wrap gap-2 mb-4">
-                    {gig.skills?.map((skill, index) => (
+                    {gig.skillsRequired?.map((skill, index) => (
                       <Badge key={index} variant="outline">
                         {skill}
                       </Badge>

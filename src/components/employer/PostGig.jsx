@@ -16,9 +16,11 @@ export function PostGig() {
     title: '',
     description: '',
     category: '',
-    skills: [],
-    budget: '',
-    budgetType: 'fixed',
+    skillsRequired: [],
+    pay: {
+      type: 'fixed',
+      amount: '',
+    },
     duration: '',
     location: '',
     type: '',
@@ -27,7 +29,7 @@ export function PostGig() {
     urgent: false,
     collegeSpecific: false,
     colleges: [],
-    videoUrl: ''
+    gigReelUrl: ''
   });
 
   const [selectedSkills, setSelectedSkills] = useState([]);
@@ -76,7 +78,7 @@ export function PostGig() {
       });
 
       const data = await res.json();
-      setFormData(prev => ({ ...prev, videoUrl: data.url }));
+      setFormData(prev => ({ ...prev, gigReelUrl: data.url }));
     } catch (err) {
       console.error('Upload failed:', err);
       alert('Upload failed. Try again.');
@@ -108,7 +110,7 @@ try {
 
     const payload = {
       ...formData,
-      skills: selectedSkills,
+      skillsRequired: selectedSkills,
     };
 
     try {
@@ -131,9 +133,11 @@ try {
           title: '',
           description: '',
           category: '',
-          skills: [],
-          budget: '',
-          budgetType: 'fixed',
+          skillsRequired: [],
+          pay: {
+            type: 'fixed',
+            amount: '',
+          },
           duration: '',
           location: '',
           type: '',
@@ -142,7 +146,7 @@ try {
           urgent: false,
           collegeSpecific: false,
           colleges: [],
-          videoUrl: ''
+          gigReelUrl: ''
         });
         setSelectedSkills([]);
         fetchGigs();
@@ -309,7 +313,18 @@ try {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium mb-2">Pay</label>
-            <Select onValueChange={(value) => setFormData({ ...formData, payType: value })}>
+            <Select
+              value={formData.pay.type}
+              onValueChange={(value) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  pay: {
+                    ...prev.pay,
+                    type: value,
+                  },
+                }))
+              }
+            >
               <SelectTrigger>
                 <SelectValue placeholder="Select pay type" />
               </SelectTrigger>
@@ -322,13 +337,21 @@ try {
 
           <div>
             <label className="block text-sm font-medium mb-2">
-              Pay ({formData.budgetType === 'hourly' ? 'per hour' : 'total'}) *
+              Pay ({formData.pay.type === 'hourly' ? 'per hour' : 'total'}) *
             </label>
             <Input
               type="number"
-              value={formData.budget}
-              onChange={(e) => setFormData({ ...formData, budget: e.target.value })}
-              placeholder={formData.payType === 'hourly' ? '₹250' : '₹5000'} // ✅ INR placeholders
+              value={formData.pay.amount}
+              onChange={(e) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  pay: {
+                    ...prev.pay,
+                    amount: e.target.value,
+                  },
+                }))
+              }
+              placeholder={formData.pay.type === 'hourly' ? '₹250' : '₹5000'} // ✅ INR placeholders
               required
             />
           </div>
@@ -466,7 +489,7 @@ try {
                 {videoUploading ? 'Uploading...' : 'Choose Video File'}
               </Button>
 
-              {formData.videoUrl && (
+              {formData.gigReelUrl && (
                 <p className="text-xs text-green-600 mt-2">Video uploaded successfully!</p>
               )}
 

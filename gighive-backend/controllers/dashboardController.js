@@ -10,7 +10,7 @@ const getIo = (reqOrApp) => {
 const computeStats = async (employerId) => {
   const userGigs = await Gig.find({ employer: employerId });
 
-  const activeCount = userGigs.filter(g => g.status === 'active').length;
+  const activeCount = userGigs.filter(g => g.status === 'open').length;
 
   const totalApps = userGigs.reduce((sum, gig) => sum + (gig.applications?.length || 0), 0);
 

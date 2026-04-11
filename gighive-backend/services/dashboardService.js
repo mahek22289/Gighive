@@ -1,7 +1,7 @@
 const Gig = require('../models/gig.js');
 
 async function calculateStats() {
-  const activeGigs = await Gig.countDocuments({ status: 'active' });
+  const activeGigs = await Gig.countDocuments({ status: 'open' });
 
   const totalApplicationsAgg = await Gig.aggregate([
     { $unwind: "$applications" },
@@ -13,11 +13,11 @@ async function calculateStats() {
 
   // Optional: calculate money saved based on gig budgets
   const budgetAgg = await Gig.aggregate([
-    { $match: { status: { $in: ['active', 'hired'] } } },
-    { $group: { _id: null, totalBudget: { $sum: "$budget" } } }
+    { $match: { status: { $in: ['open', 'in-progress'] } } },
+    { $group: { _id: null, totalPay: { $sum: { $convert: { input: "$pay.amount", to: "double", onError: 0, onNull: 0 } } } } }
   ]);
-  const totalBudget = budgetAgg[0]?.totalBudget || 0;
-  const moneySaved = `$${(totalBudget * 0.3).toLocaleString()}`; // assume 30% savings
+  const totalPay = budgetAgg[0]?.totalPay || 0;
+  const moneySaved = `$${(totalPay * 0.3).toLocaleString()}`; // assume 30% savings
 
   return [
     {
