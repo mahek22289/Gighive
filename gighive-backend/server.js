@@ -23,13 +23,9 @@ const connectedUsers = new Map();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Allowed origins
-const allowedOrigins = ['http://localhost:3000', 'http://localhost:5001'];
-
 // Enable CORS
-// Express CORS
 app.use(cors({
-  origin: "http://localhost:3000",   // ✅ match frontend
+  origin: "http://localhost:3000",
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
 }));
@@ -37,17 +33,16 @@ app.use(cors({
 // Socket.IO CORS
 const io = new Server(server, {
   cors: {
-    origin: "http://localhost:3000", // ✅ same as above
+    origin: "http://localhost:3000",
     methods: ["GET", "POST", "PUT", "DELETE"],
     credentials: true,
   },
 });
 
-
-// ✅ Attach io to app
+// Attach io to app
 app.set('io', io);
 
-// ✅ Validate socket handshake
+// Validate socket handshake
 io.use((socket, next) => {
   const { userId } = socket.handshake.auth;
   if (!userId) {
@@ -56,10 +51,9 @@ io.use((socket, next) => {
   } else {
     socket.userId = userId;
   }
-  socket.join(socket.userId); // join room
+  socket.join(socket.userId);
   next();
 });
-
 
 // Socket.IO events
 io.on('connection', (socket) => {
@@ -71,15 +65,17 @@ io.on('connection', (socket) => {
     socket.userId = userId;
     connectedUsers.set(String(userId), socket.id);
     socket.join(String(userId));
+
+    // Broadcast to all other connected sockets that this user is online
+    socket.broadcast.emit('user_online', { userId: String(userId) });
+    console.log(`🟢 User online: ${userId}`);
   });
 
   socket.on('send_message', async (data) => {
     console.log('📩 Message received:', data);
 
     const { senderId, receiverId, content } = data || {};
-    if (!senderId || !receiverId || !content?.trim()) {
-      return;
-    }
+    if (!senderId || !receiverId || !content?.trim()) return;
 
     try {
       const savedMessage = await Message.create({
@@ -88,9 +84,13 @@ io.on('connection', (socket) => {
         content,
       });
 
+      // Emit ONLY to the receiver — sender already appended optimistically
       const receiverSocketId = connectedUsers.get(String(receiverId));
       if (receiverSocketId) {
         io.to(receiverSocketId).emit('receive_message', savedMessage);
+        console.log(`📤 Delivered to receiver: ${receiverId}`);
+      } else {
+        console.log(`⚠️ Receiver ${receiverId} not online`);
       }
     } catch (err) {
       console.error('❌ Error saving socket message:', err);
@@ -100,6 +100,9 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     if (socket.userId && connectedUsers.get(String(socket.userId)) === socket.id) {
       connectedUsers.delete(String(socket.userId));
+      // Broadcast to all that this user went offline
+      socket.broadcast.emit('user_offline', { userId: String(socket.userId) });
+      console.log(`🔴 User offline: ${socket.userId}`);
     }
     console.log('❌ User disconnected:', socket.id);
   });

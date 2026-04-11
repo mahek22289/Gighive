@@ -11,7 +11,8 @@ import {
   MoreVertical,
   Paperclip,
   Phone,
-  Video
+  Video,
+  Smile
 } from 'lucide-react';
 
 export function Messages() {
@@ -20,6 +21,7 @@ export function Messages() {
   const [conversations, setConversations] = useState([]);
   const [message, setMessage] = useState('');
   const [messages, setMessages] = useState([]);
+  const [onlineUsers, setOnlineUsers] = useState(new Set());
   const chatEndRef = useRef(null);
   const socketRef = useRef(null);
   const selectedChatRef = useRef(null);
@@ -41,11 +43,7 @@ export function Messages() {
       : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
   });
 
-  const authHeaders = token
-    ? {
-        Authorization: `Bearer ${token}`,
-      }
-    : {};
+  const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
   useEffect(() => {
     selectedChatRef.current = selectedChat;
@@ -53,12 +51,8 @@ export function Messages() {
 
   const loadMessageHistory = async (otherUserId, conversation = null) => {
     if (!otherUserId) return;
-
     try {
-      const res = await axios.get(`/api/messages/${otherUserId}`, {
-        headers: authHeaders,
-      });
-
+      const res = await axios.get(`/api/messages/${otherUserId}`, { headers: authHeaders });
       if (conversation) {
         setSelectedChat(conversation);
       } else if (res.data?.participant) {
@@ -71,7 +65,6 @@ export function Messages() {
           gigTitle: '',
         });
       }
-
       setMessages((res.data?.messages || []).map((msg, index) => mapMessage(msg, index)));
     } catch (err) {
       console.error('Failed to fetch message history:', err);
@@ -81,70 +74,38 @@ export function Messages() {
   useEffect(() => {
     const fetchConversations = async () => {
       try {
-        const res = await axios.get('/api/conversations', {
-          headers: authHeaders,
-        });
-
+        const res = await axios.get('/api/conversations', { headers: authHeaders });
         const loadedConversations = Array.isArray(res.data) ? res.data : [];
         setConversations(loadedConversations);
 
-        const pendingConversationId = localStorage.getItem('openConversationWith');
-        if (pendingConversationId) {
+        const pendingId = localStorage.getItem('openConversationWith');
+        if (pendingId) {
           localStorage.removeItem('openConversationWith');
-          const matchingConversation =
-            loadedConversations.find((conversation) => String(conversation.id) === String(pendingConversationId)) ||
-            loadedConversations.find(
-              (conversation) => String(conversation.participant?._id) === String(pendingConversationId)
-            );
-
-          await loadMessageHistory(
-            pendingConversationId,
-            matchingConversation || {
-              id: pendingConversationId,
-              participant: {
-                _id: pendingConversationId,
-                name: 'Unknown',
-                avatar: '?',
-                online: false,
-              },
-              lastMessage: '',
-              lastMessageTime: '',
-              unread: 0,
-              gigTitle: '',
-            }
-          );
+          const match =
+            loadedConversations.find((c) => String(c.id) === String(pendingId)) ||
+            loadedConversations.find((c) => String(c.participant?._id) === String(pendingId));
+          await loadMessageHistory(pendingId, match || {
+            id: pendingId,
+            participant: { _id: pendingId, name: 'Unknown', avatar: '?', online: false },
+            lastMessage: '', lastMessageTime: '', unread: 0, gigTitle: '',
+          });
           return;
         }
 
         if (userId) {
-          const matchingConversation =
-            loadedConversations.find((conversation) => String(conversation.id) === String(userId)) ||
-            loadedConversations.find(
-              (conversation) => String(conversation.participant?._id) === String(userId)
-            );
-
-          await loadMessageHistory(
-            userId,
-            matchingConversation || {
-              id: userId,
-              participant: {
-                _id: userId,
-                name: 'Unknown',
-                avatar: '?',
-                online: false,
-              },
-              lastMessage: '',
-              lastMessageTime: '',
-              unread: 0,
-              gigTitle: '',
-            }
-          );
+          const match =
+            loadedConversations.find((c) => String(c.id) === String(userId)) ||
+            loadedConversations.find((c) => String(c.participant?._id) === String(userId));
+          await loadMessageHistory(userId, match || {
+            id: userId,
+            participant: { _id: userId, name: 'Unknown', avatar: '?', online: false },
+            lastMessage: '', lastMessageTime: '', unread: 0, gigTitle: '',
+          });
         }
       } catch (err) {
         console.error('Failed to fetch conversations:', err);
       }
     };
-
     fetchConversations();
   }, [userId]);
 
@@ -152,40 +113,47 @@ export function Messages() {
     const socket = io('http://localhost:5001', {
       auth: { token: localStorage.getItem('token') }
     });
-
     socketRef.current = socket;
 
     socket.on('connect', () => {
       socket.emit('register_user', localStorage.getItem('userId'));
     });
 
+    socket.on('user_online', ({ userId: onlineId }) => {
+      setOnlineUsers((prev) => new Set([...prev, String(onlineId)]));
+    });
+    socket.on('user_offline', ({ userId: offlineId }) => {
+      setOnlineUsers((prev) => {
+        const next = new Set(prev);
+        next.delete(String(offlineId));
+        return next;
+      });
+    });
+
     socket.on('receive_message', (msg) => {
       const otherParticipantId =
-        String(msg.senderId) === String(currentUserId) ? String(msg.receiverId) : String(msg.senderId);
+        String(msg.senderId) === String(currentUserId)
+          ? String(msg.receiverId)
+          : String(msg.senderId);
+      const isIncoming = String(msg.senderId) !== String(currentUserId);
 
       setConversations((prev) => {
         const existing = prev.find(
-          (conversation) => String(conversation.participant?._id || conversation.id) === otherParticipantId
+          (c) => String(c.participant?._id || c.id) === otherParticipantId
         );
-
         if (existing) {
-          return prev.map((conversation) =>
-            String(conversation.participant?._id || conversation.id) === otherParticipantId
-              ? {
-                  ...conversation,
-                  lastMessage: msg.content,
-                  lastMessageTime: msg.timestamp,
-                }
-              : conversation
+          return prev.map((c) =>
+            String(c.participant?._id || c.id) === otherParticipantId
+              ? { ...c, lastMessage: msg.content, lastMessageTime: msg.timestamp }
+              : c
           );
         }
-
         return prev;
       });
 
       const activeChat = selectedChatRef.current;
-
       if (
+        isIncoming &&
         activeChat &&
         String(activeChat.participant?._id || activeChat.id) === otherParticipantId
       ) {
@@ -213,35 +181,23 @@ export function Messages() {
       senderId: currentUserId,
       receiverId,
       content: message.trim(),
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
 
-    try {
-      setMessages((prev) => [...prev, mapMessage(newMessage, prev.length)]);
+    setMessages((prev) => [...prev, mapMessage(newMessage, prev.length)]);
+    setMessage('');
+    socketRef.current?.emit('send_message', newMessage);
 
-      socketRef.current?.emit('send_message', newMessage);
-
-      await axios.post('/api/messages/send', newMessage, {
-        headers: authHeaders,
-      });
-
-      setConversations((prev) =>
-        prev.map((conversation) =>
-          String(conversation.participant?._id || conversation.id) === String(receiverId)
-            ? {
-                ...conversation,
-                lastMessage: newMessage.content,
-                lastMessageTime: newMessage.timestamp,
-              }
-            : conversation
-        )
-      );
-
-      setMessage('');
-    } catch (err) {
-      console.error('Failed to send message:', err);
-    }
+    setConversations((prev) =>
+      prev.map((c) =>
+        String(c.participant?._id || c.id) === String(receiverId)
+          ? { ...c, lastMessage: newMessage.content, lastMessageTime: newMessage.timestamp }
+          : c
+      )
+    );
   };
+
+  const isUserOnline = (uid) => onlineUsers.has(String(uid));
 
   return (
     <div className="p-6 h-[calc(100vh-6rem)]">
@@ -251,6 +207,7 @@ export function Messages() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
+        {/* Left panel - conversation list */}
         <Card className="lg:col-span-1 h-full overflow-hidden">
           <CardContent className="p-0">
             <div className="p-4 border-b">
@@ -263,68 +220,74 @@ export function Messages() {
               {conversations.length === 0 ? (
                 <p className="p-4 text-sm text-muted-foreground">No conversations yet</p>
               ) : (
-                conversations.map((conversation) => (
-                  <div
-                    key={conversation.id}
-                    onClick={() => handleConversationSelect(conversation)}
-                    className={`p-4 border-b cursor-pointer hover:bg-muted/50 transition-colors ${
-                      String(selectedChat?.participant?._id || selectedChat?.id) ===
-                      String(conversation.participant?._id || conversation.id)
-                        ? 'bg-muted'
-                        : ''
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center">
-                        <span className="font-semibold text-sm">
-                          {conversation.participant?.avatar || conversation.participant?.name?.[0] || '?'}
-                        </span>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between mb-1">
-                          <h4 className="font-medium text-sm truncate">
-                            {conversation.participant?.name || 'Unknown'}
-                          </h4>
-                          <span className="text-xs text-muted-foreground">
-                            {conversation.lastMessageTime
-                              ? new Date(conversation.lastMessageTime).toLocaleTimeString([], {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })
-                              : ''}
-                          </span>
+                conversations.map((conversation) => {
+                  const participantId = conversation.participant?._id || conversation.id;
+                  const online = isUserOnline(participantId);
+                  return (
+                    <div
+                      key={conversation.id}
+                      onClick={() => handleConversationSelect(conversation)}
+                      className={`p-4 border-b cursor-pointer hover:bg-muted/50 transition-colors ${
+                        String(selectedChat?.participant?._id || selectedChat?.id) ===
+                        String(participantId) ? 'bg-muted' : ''
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="relative">
+                          <div className="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center">
+                            <span className="font-semibold text-sm">
+                              {conversation.participant?.name?.[0] || '?'}
+                            </span>
+                          </div>
+                          <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${online ? 'bg-green-500' : 'bg-gray-400'}`} />
                         </div>
-                        <p className="text-xs text-muted-foreground truncate mb-1">
-                          {conversation.participant?.role || ''}
-                        </p>
-                        <p className="text-sm text-muted-foreground truncate flex-1">
-                          {conversation.lastMessage || 'No messages yet'}
-                        </p>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between mb-1">
+                            <h4 className="font-medium text-sm truncate">
+                              {conversation.participant?.name || 'Unknown'}
+                            </h4>
+                            <span className="text-xs text-muted-foreground">
+                              {conversation.lastMessageTime
+                                ? new Date(conversation.lastMessageTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                                : ''}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground truncate mb-1">
+                            {conversation.participant?.role || ''}
+                          </p>
+                          <p className="text-sm text-muted-foreground truncate">
+                            {conversation.lastMessage || 'No messages yet'}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </CardContent>
         </Card>
 
+        {/* Right panel - active chat */}
         <Card className="lg:col-span-2 flex flex-col h-full overflow-hidden">
           {selectedChat ? (
             <>
               <div className="p-4 border-b flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center">
-                    <span className="font-semibold">
-                      {selectedChat.participant?.avatar || selectedChat.participant?.name?.[0] || '?'}
-                    </span>
+                  <div className="relative">
+                    <div className="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center">
+                      <span className="font-semibold">
+                        {selectedChat.participant?.name?.[0] || '?'}
+                      </span>
+                    </div>
+                    <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${isUserOnline(selectedChat.participant?._id || selectedChat.id) ? 'bg-green-500' : 'bg-gray-400'}`} />
                   </div>
                   <div>
                     <h4 className="font-medium">{selectedChat.participant?.name}</h4>
-                    <p className="text-sm text-muted-foreground">
-                      {selectedChat.participant?.role || ''} •
-                      <span className={selectedChat.participant?.online ? 'text-green-600' : 'text-muted-foreground'}>
-                        {selectedChat.participant?.online ? ' Online' : ' Offline'}
+                    <p className="text-sm">
+                      {selectedChat.participant?.role || ''} •{' '}
+                      <span className={isUserOnline(selectedChat.participant?._id || selectedChat.id) ? 'text-green-600' : 'text-muted-foreground'}>
+                        {isUserOnline(selectedChat.participant?._id || selectedChat.id) ? 'Online' : 'Offline'}
                       </span>
                     </p>
                   </div>
@@ -354,25 +317,26 @@ export function Messages() {
                 <div ref={chatEndRef} />
               </div>
 
-              <div className="p-4 border-t flex gap-2">
-                <Button variant="outline" size="sm"><Paperclip size={16} /></Button>
-                <Input
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Type a message..."
-                  onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-                  className="flex-1"
-                />
-                <Button onClick={handleSendMessage}><Send size={16} /></Button>
+              <div className="p-4 border-t">
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm"><Paperclip size={16} /></Button>
+                  <Button variant="outline" size="sm" onClick={() => {}}><Smile size={16} /></Button>
+                  <Input
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Type a message..."
+                    onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
+                    className="flex-1"
+                  />
+                  <Button onClick={handleSendMessage}><Send size={16} /></Button>
+                </div>
               </div>
             </>
           ) : (
             <div className="flex-1 flex items-center justify-center">
               <div className="text-center">
                 <h3 className="font-medium text-muted-foreground mb-2">Select a conversation</h3>
-                <p className="text-sm text-muted-foreground">
-                  Choose a conversation to start messaging
-                </p>
+                <p className="text-sm text-muted-foreground">Choose a conversation to start messaging</p>
               </div>
             </div>
           )}
